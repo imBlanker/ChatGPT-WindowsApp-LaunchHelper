@@ -9,7 +9,7 @@ $marker = Join-Path $root '.launcher-install.json'
 if (-not (Test-Path -LiteralPath $marker)) { throw 'No launcher-owned installation was found.' }
 $state = Get-Content -LiteralPath $marker -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($state.Owner -ne 'chatgpt-stable-launcher') { throw 'The installation directory is not owned by this launcher.' }
-$allowed = @('Start-ChatGPT.cmd', 'Start-ChatGPT.ps1', 'ChatGPTLauncher.psm1', 'Install.cmd', 'Install.ps1',
+$allowed = @('Start-ChatGPT.cmd', 'Start-ChatGPT.ps1', 'ChatGPTLauncher.psm1', 'LauncherWindows.cs', 'Install.cmd', 'Install.ps1',
     'Uninstall.cmd', 'Uninstall.ps1', 'config.example.json', 'VERSION', 'README.md', 'README.zh-Hant.md', 'README.en.md', 'LICENSE', 'CHANGELOG.md', 'RELEASING.md')
 foreach ($record in $state.Files) {
     if ($record.Name -notin $allowed -or [IO.Path]::GetFileName($record.Name) -ne $record.Name) { throw 'Unexpected file in the installation manifest.' }

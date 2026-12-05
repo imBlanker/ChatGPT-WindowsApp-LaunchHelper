@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-Hant.md) · [English](README.en.md)
 
-<!-- README-CONTENT-ID: 1.0.0 -->
+<!-- README-CONTENT-ID: 1.0.1 -->
 
 An independent, headless Windows launch helper: it waits for connectivity, then opens your already-installed ChatGPT desktop app with a consistent proxy route for the interface and login backend.
 
@@ -11,6 +11,7 @@ An independent, headless Windows launch helper: it waits for connectivity, then 
 ## Features
 
 - Detects modern and Classic apps from their package manifests; rediscovery after updates avoids fixed usernames, drives, versions or CPU-specific paths.
+- Resolves installation junctions and symbolic links; launcher-owned shortcuts use the installed official icon and application identity, with an icon cache refreshed after updates at a stable path.
 - Follows the Windows system proxy, accepts HTTP/HTTPS/SOCKS5 endpoints, or connects directly; network-level VPN/TUN routing also works.
 - Starts after two consecutive successful responses from the public authentication discovery endpoint, waiting up to 180 seconds by default; failures preserve existing credentials.
 - Sets the proxy only for the new application process and bypasses local OAuth callbacks; system proxy and global environment settings are unchanged.
@@ -63,6 +64,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-ChatGPT.ps1 -ExePath
 - Only the maintainer's explicitly public identity `imBlanker` is used for attribution and GitHub commits; no local username or private email is published.
 
 ## Known limitations
+
+The same app version can display different interfaces when proxy or account-information requests fail. Check the version with `-ListApps`, then connectivity; the helper does not change interface feature flags. Official entry points and shortcuts created by other programs remain outside its ownership. The local icon is stored in `%LOCALAPPDATA%\ChatGPTStableLauncher\data` and is never included in release archives.
 
 The helper improves startup timing and proxy consistency; it does not promise perpetual login. Server outages, account expiry, organization policy, certificate restrictions and proxy failures still need handling. If ChatGPT is already running in the background, a new launcher cannot change that process's proxy; **quit the application** through its menu and retry, without choosing Sign out.
 

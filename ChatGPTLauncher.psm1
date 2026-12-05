@@ -4,6 +4,63 @@
 Set-StrictMode -Version 2.0
 $script:ProbeUrl = 'https://auth.openai.com/.well-known/openid-configuration'
 
+function Initialize-LauncherWindows {
+    if (-not ('ChatGPTLaunchHelper.WindowsShell' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'LauncherWindows.cs') }
+}
+
+function Resolve-LauncherPhysicalPath {
+    param([string]$Path)
+    Initialize-LauncherWindows
+    return [ChatGPTLaunchHelper.WindowsShell]::PhysicalPath($Path)
+}
+
+function Get-LauncherIcon {
+    param($Application, [string]$DataDirectory = (Get-LauncherDataDirectory))
+    # Cache the installed app's own icon locally; never redistribute app assets.
+    $source = Join-Path ([IO.Path]::GetDirectoryName($Application.Exe)) 'resources\icon-chatgpt.ico'
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { return $Application.Exe + ',0' }
+    New-Item -ItemType Directory -Path $DataDirectory -Force | Out-Null
+    $destination = Join-Path $DataDirectory 'ChatGPT.ico'
+    if (-not (Test-Path -LiteralPath $destination) -or
+        (Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath $destination).Hash) {
+        # Plain reads/writes also work with encrypted WindowsApps package files.
+        [IO.File]::WriteAllBytes($destination, [IO.File]::ReadAllBytes($source))
+    }
+    return $destination + ',0'
+}
+
+function Set-LauncherShortcutAppearance {
+    param([string]$ShortcutPath, $Application, [string]$DataDirectory = (Get-LauncherDataDirectory))
+    $shell = New-Object -ComObject WScript.Shell
+    try {
+        $shortcut = $shell.CreateShortcut($ShortcutPath)
+        try { $shortcut.IconLocation = Get-LauncherIcon $Application $DataDirectory; $shortcut.Save() }
+        finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shortcut) }
+    } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) }
+    Initialize-LauncherWindows
+    if ($Application.Kind -eq 'modern') {
+        [ChatGPTLaunchHelper.WindowsShell]::SetShortcutAppId($ShortcutPath, 'com.openai.codex')
+    } else {
+        # A later Classic/custom selection must not retain the modern app's identity.
+        [ChatGPTLaunchHelper.WindowsShell]::SetShortcutAppId($ShortcutPath, $null)
+    }
+}
+
+function Update-LauncherInstalledShortcut {
+    param($Application)
+    $marker = Join-Path $PSScriptRoot '.launcher-install.json'
+    if (-not (Test-Path -LiteralPath $marker)) { return }
+    $state = Get-Content -LiteralPath $marker -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($state.Owner -ne 'chatgpt-stable-launcher' -or -not $state.Shortcut -or -not (Test-Path -LiteralPath $state.Shortcut)) { return }
+    $shell = New-Object -ComObject WScript.Shell
+    try {
+        $shortcut = $shell.CreateShortcut($state.Shortcut)
+        try { $owned = $shortcut.TargetPath -eq (Join-Path $PSScriptRoot 'Start-ChatGPT.cmd') }
+        finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shortcut) }
+    } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) }
+    if ($owned) { Set-LauncherShortcutAppearance $state.Shortcut $Application }
+}
+
 function Get-LauncherText {
     param([string]$Chinese, [string]$English, [string]$Language = 'auto')
     if ($Language -eq 'zh' -or ($Language -eq 'auto' -and [Globalization.CultureInfo]::CurrentUICulture.Name -like 'zh*')) { return $Chinese }
@@ -103,7 +160,8 @@ function Resolve-ChatGPTPackage {
         if (-not $exe.StartsWith($root + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { continue }
         if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { continue }
         $kind = if ($Package.Name -match 'ChatGPT-Desktop') { 'classic' } else { 'modern' }
-        return [pscustomobject]@{ Kind = $kind; Family = [string]$Package.PackageFamilyName; Version = [string]$Package.Version; Exe = $exe; AppId = $application.GetAttribute('Id') }
+        $physicalExe = Resolve-LauncherPhysicalPath $exe
+        return [pscustomobject]@{ Kind = $kind; Family = [string]$Package.PackageFamilyName; Version = [string]$Package.Version; Exe = $physicalExe; RegisteredExe = $exe; AppId = $application.GetAttribute('Id') }
     }
 }
 
@@ -116,7 +174,7 @@ function Get-ChatGPTApplications {
             if ($app) { $applications += $app }
         } catch { }
     }
-    return $applications | Sort-Object @{ Expression = { if ($_.Kind -eq 'modern') { 0 } else { 1 } } }
+    return $applications | Sort-Object @{ Expression = { if ($_.Kind -eq 'modern') { 0 } else { 1 } } }, @{ Expression = { [version]$_.Version }; Descending = $true }
 }
 
 function Select-ChatGPTApplication {
@@ -124,7 +182,7 @@ function Select-ChatGPTApplication {
     if ($ExePath) {
         $exe = [IO.Path]::GetFullPath($ExePath)
         if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or [IO.Path]::GetExtension($exe) -ne '.exe') { throw 'The selected ChatGPT executable was not found.' }
-        return [pscustomobject]@{ Kind = 'custom'; Family = ''; Version = ''; Exe = $exe; AppId = '' }
+        return [pscustomobject]@{ Kind = 'custom'; Family = ''; Version = ''; Exe = (Resolve-LauncherPhysicalPath $exe); RegisteredExe = $exe; AppId = '' }
     }
     $apps = @(Get-ChatGPTApplications)
     if ($App -ne 'auto') { $apps = @($apps | Where-Object { $_.Kind -eq $App }) }
@@ -222,11 +280,12 @@ function Start-LauncherApplication {
 }
 
 function Get-LauncherPayloadFiles {
-    return @('Start-ChatGPT.cmd', 'Start-ChatGPT.ps1', 'ChatGPTLauncher.psm1', 'Install.cmd', 'Install.ps1',
+    return @('Start-ChatGPT.cmd', 'Start-ChatGPT.ps1', 'ChatGPTLauncher.psm1', 'LauncherWindows.cs', 'Install.cmd', 'Install.ps1',
         'Uninstall.cmd', 'Uninstall.ps1', 'config.example.json', 'VERSION', 'README.md', 'README.zh-Hant.md', 'README.en.md', 'LICENSE', 'CHANGELOG.md', 'RELEASING.md')
 }
 
 Export-ModuleMember -Function Get-LauncherText, Get-LauncherDataDirectory, Write-LauncherLog, Get-NativeSystemTool,
     ConvertTo-NativeArgument, ConvertTo-ProxyUrl, ConvertFrom-WindowsProxy, Get-LauncherProxy, Resolve-ChatGPTPackage,
     Get-ChatGPTApplications, Select-ChatGPTApplication, Invoke-LauncherProbe, Wait-LauncherConnection,
-    Set-LauncherChildEnvironment, Start-LauncherApplication, Get-LauncherPayloadFiles
+    Set-LauncherChildEnvironment, Start-LauncherApplication, Get-LauncherPayloadFiles,
+    Resolve-LauncherPhysicalPath, Get-LauncherIcon, Set-LauncherShortcutAppearance, Update-LauncherInstalledShortcut
