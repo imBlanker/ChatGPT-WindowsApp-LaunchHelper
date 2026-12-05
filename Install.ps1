@@ -59,6 +59,8 @@ if ($shortcutPath) {
     $shortcut.WorkingDirectory = $root
     $shortcut.Description = 'ChatGPT Stable Launcher - manual launch only'
     $shortcut.Save()
+    try { Set-LauncherShortcutAppearance $shortcutPath (Select-ChatGPTApplication) }
+    catch { Write-Warning 'Shortcut created; its application icon could not be resolved. It will be retried on launch.' }
 }
 [pscustomobject]@{ Owner = $owner; Version = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim(); Files = $records; Shortcut = $shortcutPath } |
     ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $marker -Encoding UTF8

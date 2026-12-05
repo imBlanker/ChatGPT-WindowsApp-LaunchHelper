@@ -49,6 +49,50 @@ try {
         [xml]$manifest = '<Package><Applications><Application Id="App" Executable="..\ChatGPT.exe" /></Applications></Package>'
         Assert-True (-not (Resolve-ChatGPTPackage $package $manifest)) 'Manifest escaped package directory.'
     }
+    Run-Test 'Physical resolution follows parent junctions and rejects missing executables' {
+        $physical = Join-Path $fixture 'physical'
+        New-Item -ItemType Directory -Path (Join-Path $physical 'package\app') -Force | Out-Null
+        $exe = Join-Path $physical 'package\app\ChatGPT.exe'
+        Set-Content -LiteralPath $exe -Value 'fixture'
+        $junction = Join-Path $fixture 'registered'
+        New-Item -ItemType Junction -Path $junction -Target $physical | Out-Null
+        try {
+            $registered = Join-Path $junction 'package\app\ChatGPT.exe'
+            Assert-True ((Resolve-LauncherPhysicalPath $registered) -eq $exe) 'Parent junction was not resolved.'
+            $package = [pscustomobject]@{ Name = 'OpenAI.Codex'; InstallLocation = (Join-Path $junction 'package'); PackageFamilyName = 'fixture'; Version = '9.9.9' }
+            [xml]$manifest = '<Package><Applications><Application Id="App" Executable="app\ChatGPT.exe" /></Applications></Package>'
+            $resolved = Resolve-ChatGPTPackage $package $manifest
+            Assert-True ($resolved.Exe -eq $exe -and $resolved.RegisteredExe -eq $registered) 'Discovery lost physical or registered identity.'
+            $failed = $false; try { Resolve-LauncherPhysicalPath (Join-Path $physical 'missing.exe') | Out-Null } catch { $failed = $true }
+            Assert-True $failed 'Missing file was accepted.'
+        } finally { [IO.Directory]::Delete($junction) }
+    }
+    Run-Test 'Shortcut identity and cached icon survive replacement of a versioned app' {
+        Add-Type -AssemblyName System.Drawing
+        $resources = Join-Path $fixture 'app-v1\resources'
+        New-Item -ItemType Directory -Path $resources -Force | Out-Null
+        $source = Join-Path $resources 'icon-chatgpt.ico'
+        $stream = [IO.File]::Create($source)
+        try { [Drawing.SystemIcons]::Application.Save($stream) } finally { $stream.Dispose() }
+        $app = [pscustomobject]@{ Exe = (Join-Path $fixture 'app-v1\ChatGPT.exe'); Kind = 'modern' }
+        $data = Join-Path $fixture 'icon-cache'
+        $path = Join-Path $fixture 'icon-test.lnk'
+        $shell = New-Object -ComObject WScript.Shell
+        $shortcut = $shell.CreateShortcut($path); $shortcut.TargetPath = Join-Path $fixture 'Start-ChatGPT.cmd'; $shortcut.Save()
+        Set-LauncherShortcutAppearance $path $app $data
+        $cached = Join-Path $data 'ChatGPT.ico'
+        Assert-True ((Get-FileHash $cached).Hash -eq (Get-FileHash $source).Hash) 'Icon cache differs from source.'
+        $shellApp = New-Object -ComObject Shell.Application
+        Assert-True ($shellApp.Namespace($fixture).ParseName('icon-test.lnk').ExtendedProperty('System.AppUserModel.ID') -eq 'com.openai.codex') 'Taskbar identity is missing.'
+        $v2 = Join-Path $fixture 'app-v2\resources'; New-Item -ItemType Directory -Path $v2 -Force | Out-Null
+        $source2 = Join-Path $v2 'icon-chatgpt.ico'; $stream = [IO.File]::Create($source2)
+        try { [Drawing.SystemIcons]::Information.Save($stream) } finally { $stream.Dispose() }
+        $app.Exe = Join-Path $fixture 'app-v2\ChatGPT.exe'
+        Remove-Item -LiteralPath $source
+        Set-LauncherShortcutAppearance $path $app $data
+        $shortcut = $shell.CreateShortcut($path)
+        Assert-True ($shortcut.IconLocation -eq ($cached + ',0') -and (Get-FileHash $cached).Hash -eq (Get-FileHash $source2).Hash) 'Icon was pinned to the deleted package version.'
+    }
     Run-Test 'Transient failure requires two fresh consecutive successes' {
         $state = @{ Calls = 0; Statuses = @(503, 200, 503, 200, 200) }
         $probe = { param($route, $limit) $status = $state.Statuses[$state.Calls]; $state.Calls++; [pscustomobject]@{ Status = $status; ExitCode = 0; Ready = ($status -eq 200) } }.GetNewClosure()

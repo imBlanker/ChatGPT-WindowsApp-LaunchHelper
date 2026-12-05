@@ -52,8 +52,10 @@ try {
     }
     # Re-resolve after a long wait so app updates cannot leave a stale version path.
     $application = Select-ChatGPTApplication -App $App -ExePath $ExePath
+    try { Update-LauncherInstalledShortcut $application }
+    catch { Write-LauncherLog $LogPath ('shortcut refresh failed type=' + $_.Exception.GetType().Name) }
     $running = @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($application.Exe)) -ErrorAction SilentlyContinue | Where-Object {
-        try { $_.Path -eq $application.Exe } catch { $false }
+        try { (Resolve-LauncherPhysicalPath $_.Path) -eq $application.Exe } catch { $false }
     })
     $launchedPid = Start-LauncherApplication $application $route
     Write-LauncherLog $LogPath ('started kind=' + $application.Kind + ' version=' + $application.Version + ' pid=' + $launchedPid)
