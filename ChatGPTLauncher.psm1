@@ -40,7 +40,10 @@ function Set-LauncherShortcutAppearance {
     Initialize-LauncherWindows
     if ($Application.Kind -eq 'modern') {
         [ChatGPTLaunchHelper.WindowsShell]::SetShortcutAppId($ShortcutPath, 'com.openai.codex')
-    } else { [ChatGPTLaunchHelper.WindowsShell]::RefreshShortcut($ShortcutPath) }
+    } else {
+        # A later Classic/custom selection must not retain the modern app's identity.
+        [ChatGPTLaunchHelper.WindowsShell]::SetShortcutAppId($ShortcutPath, $null)
+    }
 }
 
 function Update-LauncherInstalledShortcut {

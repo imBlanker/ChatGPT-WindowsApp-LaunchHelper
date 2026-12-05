@@ -92,6 +92,9 @@ try {
         Set-LauncherShortcutAppearance $path $app $data
         $shortcut = $shell.CreateShortcut($path)
         Assert-True ($shortcut.IconLocation -eq ($cached + ',0') -and (Get-FileHash $cached).Hash -eq (Get-FileHash $source2).Hash) 'Icon was pinned to the deleted package version.'
+        $app.Kind = 'custom'
+        Set-LauncherShortcutAppearance $path $app $data
+        Assert-True (-not [string]$shellApp.Namespace($fixture).ParseName('icon-test.lnk').ExtendedProperty('System.AppUserModel.ID')) 'A different app retained the modern taskbar identity.'
     }
     Run-Test 'Transient failure requires two fresh consecutive successes' {
         $state = @{ Calls = 0; Statuses = @(503, 200, 503, 200, 200) }

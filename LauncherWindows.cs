@@ -62,7 +62,8 @@ namespace ChatGPTLaunchHelper {
                 file.Load(path, 2);
                 var store = (IPropertyStore)link;
                 var key = new PropertyKey(5);
-                var value = new PropVariant { Type = 31, Pointer = Marshal.StringToCoTaskMemUni(appId) };
+                var value = String.IsNullOrEmpty(appId) ? new PropVariant() :
+                    new PropVariant { Type = 31, Pointer = Marshal.StringToCoTaskMemUni(appId) };
                 try { store.SetValue(ref key, ref value); store.Commit(); file.Save(path, true); }
                 finally { Marshal.FreeCoTaskMem(value.Pointer); }
             } finally { Marshal.FinalReleaseComObject(link); }
